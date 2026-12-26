@@ -219,6 +219,8 @@ class TtyKeySource:
         self._fd: int | None = None
         self._owned = False
         self._saved: list[int | list[bytes | int]] | None = None
+        if sys.platform == "win32":
+            return
         if os.name != "posix":
             return
         try:
@@ -265,7 +267,7 @@ class TtyKeySource:
     def close(self) -> None:
         if self._fd is None:
             return
-        if self._saved is not None:
+        if self._saved is not None and sys.platform != "win32":
             import termios
 
             termios.tcsetattr(self._fd, termios.TCSADRAIN, self._saved)

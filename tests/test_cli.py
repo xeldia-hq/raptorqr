@@ -159,13 +159,17 @@ def test_decode_cli_bad_input(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(os.name != "posix", reason="pty playback test is POSIX-only")
 def test_pty_playback_and_controls(tmp_path: Path) -> None:
+    import fcntl
     import pty
+    import struct
+    import termios
 
     payload = tmp_path / "payload.bin"
     payload.write_bytes(bytes(range(256)) * 8)
 
     pid, fd = pty.fork()
     if pid == 0:  # pragma: no cover - child process
+        fcntl.ioctl(1, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
         os.execvpe(
             sys.executable,
             [
@@ -200,7 +204,7 @@ def test_pty_playback_and_controls(tmp_path: Path) -> None:
     finally:
         os.close(fd)
 
-    assert os.waitstatus_to_exitcode(status) == 0
+    assert os.waitstatus_to_exitcode(status) == 0, bytes(output)
     assert b"\x1b[?1049h" in output
     assert b"\x1b[?1049l" in output
     assert b"PAUSED" in output

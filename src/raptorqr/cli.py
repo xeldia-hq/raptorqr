@@ -196,6 +196,12 @@ def transport_mtu(version: int, ecc: str) -> int:
     return max_byte_capacity(version, ecc) - 12
 
 
+def _terminal_size() -> tuple[int, int]:
+    """Return terminal (columns, lines), matching Python 3.11+ fallback for 0x0 PTYs."""
+    columns, lines = shutil.get_terminal_size()
+    return columns or 80, lines or 24
+
+
 def _resolve_version(version: int, gif: str | None) -> int:
     if gif is not None:
         return version
@@ -204,7 +210,7 @@ def _resolve_version(version: int, gif: str | None) -> int:
             "refusing to play a QR stream to a non-TTY output; "
             "use --gif PATH to export, or run in a terminal"
         )
-    columns, lines = shutil.get_terminal_size()
+    columns, lines = _terminal_size()
     if fits_viewport(version, columns, lines):
         return version
     fitting = largest_fitting_version(version, columns, lines)
@@ -286,7 +292,7 @@ def play(
             cache[packet_index] = cached
         return cached
 
-    columns, _ = shutil.get_terminal_size()
+    columns, _ = _terminal_size()
 
     def status(state: PlayerState) -> str:
         return format_status(

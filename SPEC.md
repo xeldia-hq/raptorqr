@@ -3,7 +3,7 @@
 Provenance: `_ref/RaptorQR` @ commit `fdb434e1fc1126f84b98e407be8d24bbb683b597`
 (2026-07-13), packages `@raptorqr/core` / `@raptorqr/cli` version `0.1.1`.
 Every fact below was read from the reference sources listed in §10. Nothing here
-is guessed; where the task brief differs from the reference, the reference wins.
+is guessed.
 
 Scope of the Python port: the modern RaptorQ path (`wasm-raptorq`) only.
 Deprecated `js-rlnc` / `legacy_rlnc` code and the `--serve` web server are out of
