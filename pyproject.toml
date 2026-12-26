@@ -45,6 +45,11 @@ dev = [
 [project.scripts]
 raptorqr = "raptorqr.cli:main"
 
+[project.urls]
+Homepage = "https://github.com/xeldia-hq/raptorqr"
+Repository = "https://github.com/xeldia-hq/raptorqr"
+Issues = "https://github.com/xeldia-hq/raptorqr/issues"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/raptorqr"]
 

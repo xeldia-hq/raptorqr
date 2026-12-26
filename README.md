@@ -75,10 +75,11 @@ Export an animated GIF instead of playing:
 raptorqr --gif stream.gif document.pdf
 ```
 
-Decode a GIF (or a directory of QR frame images) back into a file:
+Decode a GIF, a single QR image, or a directory of QR frame images back into a file:
 
 ```bash
 raptorqr decode stream.gif -o document.pdf
+raptorqr decode frame.png -o document.pdf
 raptorqr decode frames/ -o document.pdf
 raptorqr decode stream.gif --stdout
 ```
@@ -101,6 +102,13 @@ the terminal.
 | `--mime TYPE` | Override the MIME type carried in the stream |
 | `--gif PATH` | Export an animated GIF instead of playing |
 | `-V`, `--app-version` | Print the `raptorqr` version |
+
+### `decode` flags
+
+| Flag | Meaning |
+| --- | --- |
+| `-o`, `--output PATH` | Write the decoded file to `PATH` (default: transmitted filename or `recovered.bin`) |
+| `--stdout` | Write decoded bytes to stdout instead of a file |
 
 ## Library API
 
@@ -157,6 +165,7 @@ QR decoding:
 from raptorqr.decode import decode_source
 
 decoded = decode_source("stream.gif")
+# filename and mime_type are None for text transfers
 print(decoded.filename, decoded.mime_type, len(decoded.data))
 ```
 
@@ -185,16 +194,22 @@ ruff check .
 mypy src
 ```
 
-Golden interop fixtures live in `tests/fixtures/` and are generated from the
-read-only upstream checkout in `_ref/RaptorQR`:
+Golden interop fixtures live in `tests/fixtures/`. To regenerate them from
+upstream, first clone
+[`infrost/RaptorQR`](https://github.com/infrost/RaptorQR) into the read-only
+`_ref/RaptorQR` directory, then run:
 
 ```bash
 node scripts/generate_interop_fixtures.mjs
 ```
 
+See the verified wire-format reference in
+[`SPEC.md`](https://github.com/xeldia-hq/raptorqr/blob/main/SPEC.md).
+
 ## Credits and license
 
-MIT licensed.
+MIT licensed. Source and issue tracker:
+**[xeldia-hq/raptorqr](https://github.com/xeldia-hq/raptorqr)**.
 
 Protocol design and the reference implementation: **[infrost/RaptorQR](https://github.com/infrost/RaptorQR)**
 (upstream `@raptorqr/core` and `@raptorqr/cli`). This project is an independent
