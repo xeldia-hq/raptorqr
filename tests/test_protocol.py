@@ -148,7 +148,7 @@ def test_roundtrip_with_loss(
         repair_percent=30,
     )
     assert result.symbol_size <= 201
-    assert all(len(parse_frame(frame).payload) == result.symbol_size for frame in result.frames)
+    assert all(len(parse_frame(frame).payload) - 4 == result.symbol_size for frame in result.frames)
 
     frames = list(result.frames)
     random.Random(7).shuffle(frames)

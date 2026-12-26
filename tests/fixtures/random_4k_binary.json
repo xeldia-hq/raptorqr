@@ -13,7 +13,7 @@
   "expected": {
     "data_length": 4130,
     "is_compressed": false,
-    "symbol_size": 201,
+    "symbol_size": 197,
     "total_generations": 24,
     "source_packet_indices": [
       0,

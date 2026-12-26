@@ -541,7 +541,7 @@ class RaptorQEncoded:
     source_packet_indices: list[int]
     repair_packet_indices: list[int]
     data_length: int
-    #: Serialized RaptorQ payload length (4-byte Payload ID + symbol).
+    #: Symbol size (bytes per symbol in every wire payload).
     symbol_size: int
     total_generations: int
 
@@ -743,7 +743,7 @@ def encode_raptorq(
         source_packet_indices=source_indices,
         repair_packet_indices=repair_indices,
         data_length=len(data),
-        symbol_size=symbol_size + PAYLOAD_ID_BYTES,
+        symbol_size=symbol_size,
         total_generations=len(packets),
     )
 

@@ -148,7 +148,7 @@ def test_node_header_fields(fixture_path: Path) -> None:
     assert sum(header.is_last_generation for header in headers) == 1
     assert headers[-1].is_last_generation
     assert len(frames) == expected["total_generations"]
-    assert all(len(parse_frame(frame).payload) == expected["symbol_size"] for frame in frames)
+    assert all(len(parse_frame(frame).payload) - 4 == expected["symbol_size"] for frame in frames)
 
 
 def test_python_to_node_larger_payload(tmp_path: Path) -> None:
