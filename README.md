@@ -194,16 +194,9 @@ ruff check .
 mypy src
 ```
 
-Golden interop fixtures live in `tests/fixtures/`. To regenerate them from
-upstream, first clone
-[`infrost/RaptorQR`](https://github.com/infrost/RaptorQR) into the read-only
-`_ref/RaptorQR` directory, then run:
-
-```bash
-node scripts/generate_interop_fixtures.mjs
-```
-
-See the verified wire-format reference in
+Golden interop fixtures live in `tests/fixtures/` and are verified against
+[`infrost/RaptorQR`](https://github.com/infrost/RaptorQR). See the wire-format
+reference in
 [`SPEC.md`](https://github.com/xeldia-hq/raptorqr/blob/main/SPEC.md).
 
 ## Credits and license

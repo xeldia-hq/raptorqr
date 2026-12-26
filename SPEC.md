@@ -1,6 +1,6 @@
-# RaptorQR wire specification (verified from `_ref/RaptorQR`)
+# RaptorQR wire specification
 
-Provenance: `_ref/RaptorQR` @ commit `fdb434e1fc1126f84b98e407be8d24bbb683b597`
+Provenance: [infrost/RaptorQR](https://github.com/infrost/RaptorQR) @ commit `fdb434e1fc1126f84b98e407be8d24bbb683b597`
 (2026-07-13), packages `@raptorqr/core` / `@raptorqr/cli` version `0.1.1`.
 Every fact below was read from the reference sources listed in §10. Nothing here
 is guessed.
@@ -378,7 +378,7 @@ MIME map (upstream): `.txt text/plain`, `.html text/html`, `.css text/css`,
 `.gz application/gzip`, `.tar application/x-tar`, `.mp3 audio/mpeg`,
 `.mp4 video/mp4`, `.wasm application/wasm`, `.bin application/octet-stream`.
 
-## 10. Audited source files
+## 10. Reference source files
 
 - `packages/raptorqr-core/src/protocol/{constants,packet,crc32c,profiles}.ts`
 - `packages/raptorqr-core/src/preprocess/compress.ts`
