@@ -1,5 +1,10 @@
 # raptorqr
 
+[![PyPI](https://img.shields.io/pypi/v/raptorqr.svg)](https://pypi.org/project/raptorqr/)
+[![Python versions](https://img.shields.io/pypi/pyversions/raptorqr.svg)](https://pypi.org/project/raptorqr/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](https://github.com/xeldia-hq/raptorqr/blob/main/LICENSE)
+[![CI](https://github.com/xeldia-hq/raptorqr/actions/workflows/ci.yml/badge.svg)](https://github.com/xeldia-hq/raptorqr/actions/workflows/ci.yml)
+
 Wire-compatible Python library and terminal CLI for **RaptorQR** animated-QR
 file transfer: encode a file or text into a looping stream of QR codes, scan it
 with a camera on another device, and reconstruct the original bytes.
