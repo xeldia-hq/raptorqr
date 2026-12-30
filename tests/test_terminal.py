@@ -185,9 +185,7 @@ def test_format_footer_three_lines_and_fallbacks() -> None:
     assert "V10-M" in lines[1]
     assert "Balanced" in lines[1]
     assert "inverted" in lines[1]
-    assert "Space pause" in lines[2]
-    assert ",/. QR" in lines[2]
-    assert "i inv" in lines[2]
+    assert lines[2] == "Space pause | +/- FPS | o ord | i inv | q"
 
     init_state = PlayerState(0, 6, 10, True, loop=0, pass_index=0, pass_count=3)
     two_line = format_footer(

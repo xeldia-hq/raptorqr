@@ -191,8 +191,8 @@ def test_pty_playback_and_controls(tmp_path: Path) -> None:
 
     try:
         time.sleep(1.5)
-        # Pause, bump FPS, toggle invert, cycle order, cycle ECC, toggle raw, then quit.
-        os.write(fd, b" +ioerq")
+        # Pause, bump FPS, toggle invert, cycle order, send removed keys, then quit.
+        os.write(fd, b" +ioer,.[]q")
 
         output = bytearray()
         while True:
@@ -212,12 +212,16 @@ def test_pty_playback_and_controls(tmp_path: Path) -> None:
     assert b"\x1b[?1049l" in output
     assert b"PAUSED" in output
     assert b"31 FPS" in output
-    assert b"V5-M" in output
+    assert b"V5-L" in output
+    assert b"V5-M" not in output
+    assert b"V4-L" not in output
+    assert b"V6-L" not in output
     assert b"balanced" in output
     assert b"inverted" in output
-    assert b"raw" in output
-    assert b"Space pause" in output
-    assert b",/. QR" in output
+    assert b"compressed" in output
+    assert b"raw" not in output
+    assert b"Space pause | +/- FPS | o ord | i inv | q" in output
+    assert b",/. QR" not in output
     assert b"\xe2\x96" in output  # half-block characters
 
 
@@ -280,34 +284,3 @@ def test_pty_silent_shrink_and_auto_tune(tmp_path: Path) -> None:
     assert b"2 FPS" in out
     assert b"fast" in out
     assert b"V3-L" in out
-
-    # Live QR version keys: '.' (+1), ']' (+5 clamped to fit), ',' (-1), '[' (-5).
-    pid, fd = pty.fork()
-    if pid == 0:  # pragma: no cover - child process
-        fcntl.ioctl(1, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 80, 0, 0))
-        os.execvpe(
-            sys.executable,
-            [sys.executable, "-m", "raptorqr", str(tiny), "-q", "3"],
-            os.environ,
-        )
-        os._exit(127)
-    try:
-        time.sleep(1.0)
-        os.write(fd, b".],[q")
-        out_buf = bytearray()
-        while True:
-            try:
-                chunk = os.read(fd, 65536)
-            except OSError:
-                break
-            if not chunk:
-                break
-            out_buf += chunk
-        _, status = os.waitpid(pid, 0)
-    finally:
-        os.close(fd)
-    assert os.waitstatus_to_exitcode(status) == 0, bytes(out_buf)
-    assert b"V3-L" in out_buf
-    assert b"V4-L" in out_buf
-    assert b"V9-L" in out_buf
-    assert b"V8-L" in out_buf

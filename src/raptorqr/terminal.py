@@ -33,10 +33,7 @@ RESET = "\x1b[0m"
 BAR_FILL = "\u2588"
 BAR_EMPTY = "\u2591"
 DEFAULT_BAR_WIDTH = 16
-CONTROLS_HELP = (
-    "Space pause \u00b7 +/- FPS \u00b7 ,/. QR\u00b11 \u00b7 [/] \u00b15 \u00b7 "
-    "e ECC \u00b7 o ord \u00b7 r raw \u00b7 i inv \u00b7 q"
-)
+CONTROLS_HELP = "Space pause | +/- FPS | o ord | i inv | q"
 
 LIGHT_STYLE = "\x1b[47m\x1b[30m"  # white background, black foreground
 DARK_STYLE = "\x1b[40m\x1b[37m"  # black background, white foreground
@@ -208,7 +205,6 @@ def format_footer(
     ecc: str | None = None,
     mime_type: str | None = None,
     invert: bool = False,
-    notice: str | None = None,
     width: int | None = None,
     max_lines: int = 3,
 ) -> str:
@@ -217,8 +213,6 @@ def format_footer(
     # and pushes the bottom footer line off-screen.
     safe_width = max(1, width - 1) if width is not None else None
     if max_lines <= 1:
-        if notice:
-            return truncate_line(notice, safe_width) if safe_width is not None else notice
         return format_status(
             state,
             filename=filename,
@@ -250,29 +244,24 @@ def format_footer(
         ]
     status_line = " \u00b7 ".join(status_parts)
 
-    if notice:
-        info_line = notice
-    else:
-        info_parts = [filename, format_bytes(size)]
-        if mime_type:
-            info_parts.append(mime_type)
-        info_parts.append("compressed" if compressed else "raw")
-        if version is not None and ecc is not None:
-            info_parts.append(f"V{version}-{ecc}")
-        elif version is not None:
-            info_parts.append(f"V{version}")
-        info_parts.append(strategy)
-        if invert:
-            info_parts.append("inverted")
+    info_parts = [filename, format_bytes(size)]
+    if mime_type:
+        info_parts.append(mime_type)
+    info_parts.append("compressed" if compressed else "raw")
+    if version is not None and ecc is not None:
+        info_parts.append(f"V{version}-{ecc}")
+    elif version is not None:
+        info_parts.append(f"V{version}")
+    info_parts.append(strategy)
+    if invert:
+        info_parts.append("inverted")
+    info_line = " \u00b7 ".join(info_parts)
+    if safe_width is not None and len(info_line) > safe_width and mime_type:
+        info_parts.remove(mime_type)
         info_line = " \u00b7 ".join(info_parts)
-        if safe_width is not None and len(info_line) > safe_width and mime_type:
-            info_parts.remove(mime_type)
-            info_line = " \u00b7 ".join(info_parts)
 
     lines = (
-        [status_line, CONTROLS_HELP]
-        if max_lines == 2
-        else [status_line, info_line, CONTROLS_HELP]
+        [status_line, CONTROLS_HELP] if max_lines == 2 else [status_line, info_line, CONTROLS_HELP]
     )
     if safe_width is not None:
         lines = [truncate_line(line, safe_width) for line in lines]

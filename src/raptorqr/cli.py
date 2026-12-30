@@ -9,7 +9,6 @@ from __future__ import annotations
 import argparse
 import shutil
 import sys
-import time
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -88,9 +87,6 @@ CLI_ORDER_LABELS: dict[PlaybackStrategy, str] = {
 DEFAULT_ORDER = "fast"
 DEFAULT_STRATEGY: PlaybackStrategy = CLI_ORDER_MAP[DEFAULT_ORDER]
 
-#: How long a transient live-tweak notice stays visible in the footer.
-NOTICE_DURATION_SECONDS = 2.5
-
 #: QR frame cache size during terminal playback.
 FRAME_CACHE_SIZE = 64
 
@@ -115,8 +111,8 @@ def build_parser() -> argparse.ArgumentParser:
             "press Ctrl-D (EOF) to finish input."
         ),
         epilog=(
-            "Controls during playback: Space pause/resume, +/- FPS, ,/. (< / >) QR ±1, "
-            "[/] QR ±5, e ECC, o order, r raw/compress, i invert, q/Ctrl-C quit. "
+            "Controls during playback: Space pause/resume, +/- FPS, "
+            "o order, i invert, q/Ctrl-C quit. "
             "Use 'raptorqr decode INPUT' (requires raptorqr[decode]) to reconstruct "
             "a transfer from a GIF, image, or directory of QR images."
         ),
@@ -315,16 +311,6 @@ def _cycle_order(strategy: PlaybackStrategy) -> PlaybackStrategy:
     return CLI_ORDER_MAP[next_name]
 
 
-def _next_valid_ecc(version: int, ecc: str) -> str | None:
-    upper = ecc.upper()
-    start = ECC_LEVELS.index(upper) if upper in ECC_LEVELS else 0
-    for offset in range(1, len(ECC_LEVELS)):
-        candidate = ECC_LEVELS[(start + offset) % len(ECC_LEVELS)]
-        if transport_mtu(version, candidate) > 4:
-            return candidate
-    return None
-
-
 def play(
     result: PacketizeResult,
     orders: PlaybackOrders,
@@ -336,207 +322,61 @@ def play(
     filename: str,
     mime_type: str | None = None,
     strategy: PlaybackStrategy,
-    raw_data: bytes | None = None,
-    is_text: bool = False,
-    metadata_filename: str | None = None,
-    compress: bool = True,
 ) -> int:
-    """Run the terminal player with live controls for tweaking playback flags."""
-    active_result = result
+    """Run the terminal player with wire-safe live controls."""
     active_orders = orders
-    active_version = version
-    active_ecc = ecc
     active_invert = invert
     active_strategy = strategy
-    active_compress = compress
     cache: dict[int, list[str]] = {}
-    notice_text: str | None = None
-    notice_until = 0.0
-
-    def set_notice(message: str) -> None:
-        nonlocal notice_text, notice_until
-        notice_text = message
-        notice_until = time.monotonic() + NOTICE_DURATION_SECONDS
-
-    def clear_notice() -> None:
-        nonlocal notice_text, notice_until
-        notice_text = None
-        notice_until = 0.0
-
-    def packetize_for(new_version: int, new_ecc: str, new_compress: bool) -> PacketizeResult:
-        if raw_data is None:
-            raise ValueError("raw input data is unavailable for live re-encoding")
-        mtu = transport_mtu(new_version, new_ecc)
-        if mtu <= 4:
-            raise CliError(f"V{new_version}-{new_ecc} is too small (MTU {mtu})")
-        return packetize(
-            raw_data,
-            is_text=is_text,
-            compress=new_compress,
-            filename=metadata_filename,
-            mime_type=mime_type,
-            max_transport_payload_size=mtu,
-            repair_percent=DEFAULT_RAPTORQ_REPAIR_PERCENT,
-        )
 
     def frame_lines(position: int) -> Sequence[str]:
         packet_index = _packet_index(active_orders, position)
         cached = cache.get(packet_index)
         if cached is None:
-            matrix = encode_qr_matrix(
-                active_result.frames[packet_index], active_version, active_ecc
-            )
+            matrix = encode_qr_matrix(result.frames[packet_index], version, ecc)
             cached = render_qr_lines(matrix, invert=active_invert)
             if len(cache) >= FRAME_CACHE_SIZE:
                 cache.pop(next(iter(cache)))
             cache[packet_index] = cached
         return cached
 
-    columns, lines = _terminal_size()
-    _, qr_rows = required_viewport(active_version, status_bar=False)
-    footer_lines = min(3, max(1, lines - qr_rows))
-
-    def refresh_viewport() -> None:
-        nonlocal columns, lines, footer_lines
-        columns, lines = _terminal_size()
-        _, qr_rows_now = required_viewport(active_version, status_bar=False)
-        footer_lines = min(3, max(1, lines - qr_rows_now))
-
     def status(state: PlayerState) -> str:
         # Re-read terminal dimensions on every redraw so live resizes stay scaled.
         cols_now, rows_now = _terminal_size()
-        _, qr_rows_now = required_viewport(active_version, status_bar=False)
+        _, qr_rows_now = required_viewport(version, status_bar=False)
         footer_now = min(3, max(1, rows_now - qr_rows_now))
-        active_notice = notice_text if (notice_text and time.monotonic() < notice_until) else None
         return format_footer(
             state,
             filename=filename,
-            size=active_result.data_length,
-            compressed=active_result.is_compressed,
+            size=result.data_length,
+            compressed=result.is_compressed,
             strategy=CLI_ORDER_LABELS.get(active_strategy, DEFAULT_ORDER),
-            version=active_version,
-            ecc=active_ecc,
+            version=version,
+            ecc=ecc,
             mime_type=mime_type,
             invert=active_invert,
-            notice=active_notice,
             width=cols_now,
             max_lines=footer_now,
         )
 
     def handle_key(key: str) -> bool:
-        nonlocal active_result, active_orders, active_version, active_ecc
-        nonlocal active_invert, active_strategy, active_compress
+        nonlocal active_orders, active_invert, active_strategy
 
         if key in ("i", "I"):
             active_invert = not active_invert
             cache.clear()
-            clear_notice()
-            frame_count, loop_start = _frame_positions(active_orders)
-            player.update_stream(frame_count, loop_start=loop_start, reset=False, clear=False)
             return True
 
         if key in ("o", "O"):
             active_strategy = _cycle_order(active_strategy)
             active_orders = create_playback_orders(
-                active_result.source_packet_indices,
-                active_result.repair_packet_indices,
+                result.source_packet_indices,
+                result.repair_packet_indices,
                 active_strategy,
             )
             cache.clear()
-            clear_notice()
             frame_count, loop_start = _frame_positions(active_orders)
             player.update_stream(frame_count, loop_start=loop_start, reset=True, clear=False)
-            return True
-
-        if raw_data is None:
-            return False
-
-        if key in ("r", "R"):
-            target_compress = not active_compress
-            try:
-                new_result = packetize_for(active_version, active_ecc, target_compress)
-            except (CliError, FECError, QRError, ValueError) as exc:
-                set_notice(str(exc))
-                return True
-            active_compress = target_compress
-            active_result = new_result
-            active_orders = create_playback_orders(
-                active_result.source_packet_indices,
-                active_result.repair_packet_indices,
-                active_strategy,
-            )
-            cache.clear()
-            clear_notice()
-            frame_count, loop_start = _frame_positions(active_orders)
-            player.update_stream(frame_count, loop_start=loop_start, reset=True, clear=False)
-            return True
-
-        if key in ("e", "E"):
-            target_ecc = _next_valid_ecc(active_version, active_ecc)
-            if target_ecc is None:
-                set_notice(f"no other ECC fits V{active_version}")
-                return True
-            try:
-                new_result = packetize_for(active_version, target_ecc, active_compress)
-            except (CliError, FECError, QRError, ValueError) as exc:
-                set_notice(str(exc))
-                return True
-            active_ecc = target_ecc
-            active_result = new_result
-            active_orders = create_playback_orders(
-                active_result.source_packet_indices,
-                active_result.repair_packet_indices,
-                active_strategy,
-            )
-            cache.clear()
-            clear_notice()
-            frame_count, loop_start = _frame_positions(active_orders)
-            player.update_stream(frame_count, loop_start=loop_start, reset=True, clear=False)
-            return True
-
-        version_deltas = {",": -1, "<": -1, ".": 1, ">": 1, "[": -5, "]": 5}
-        if key in version_deltas:
-            delta = version_deltas[key]
-            cols, rows = _terminal_size()
-            if delta < 0:
-                if active_version <= MIN_QR_VERSION:
-                    set_notice(f"already at min V{MIN_QR_VERSION}")
-                    return True
-                target_version = max(MIN_QR_VERSION, active_version + delta)
-                while (
-                    target_version < active_version
-                    and transport_mtu(target_version, active_ecc) <= 4
-                ):
-                    target_version += 1
-                if target_version == active_version:
-                    set_notice(f"V{active_version}-{active_ecc} is smallest valid size")
-                    return True
-            else:
-                max_fit = largest_fitting_version(MAX_QR_VERSION, cols, rows)
-                if max_fit is None or active_version >= max_fit:
-                    if active_version >= MAX_QR_VERSION:
-                        set_notice(f"already at max V{MAX_QR_VERSION}")
-                    else:
-                        set_notice(f"V{active_version} is max for {cols}x{rows}")
-                    return True
-                target_version = min(max_fit, active_version + delta)
-            try:
-                new_result = packetize_for(target_version, active_ecc, active_compress)
-            except (CliError, FECError, QRError, ValueError) as exc:
-                set_notice(str(exc))
-                return True
-            active_version = target_version
-            active_result = new_result
-            active_orders = create_playback_orders(
-                active_result.source_packet_indices,
-                active_result.repair_packet_indices,
-                active_strategy,
-            )
-            cache.clear()
-            clear_notice()
-            refresh_viewport()
-            frame_count, loop_start = _frame_positions(active_orders)
-            player.update_stream(frame_count, loop_start=loop_start, reset=True, clear=True)
             return True
 
         return False
@@ -633,10 +473,6 @@ def _run(args: argparse.Namespace) -> int:
             filename=filename or "stdin",
             mime_type=mime,
             strategy=strategy,
-            raw_data=data,
-            is_text=is_text,
-            metadata_filename=filename,
-            compress=not args.raw,
         )
     except (FECError, QRError, ValueError) as exc:
         raise CliError(str(exc)) from exc
