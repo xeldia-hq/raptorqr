@@ -368,6 +368,8 @@ Python CLI extensions (design, not upstream):
 `--filename`, `--mime`, `--gif <out.gif>`, plus `decode <input>`.
 Defaults mirror the upstream CLI: V10, ECC M, 10 FPS, `balanced`, compression
 on, repair 10 %.
+Module invocation: the Python CLI can also be run as `python -m raptorqr`
+with the same arguments as the `raptorqr` console script.
 
 MIME map (upstream): `.txt text/plain`, `.html text/html`, `.css text/css`,
 `.js application/javascript`, `.ts application/typescript`,

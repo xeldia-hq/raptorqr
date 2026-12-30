@@ -95,7 +95,8 @@ def build_parser() -> argparse.ArgumentParser:
         prog="raptorqr",
         description=(
             "Encode text or a file into a looping animated QR stream and play it "
-            "in the terminal (or export a GIF)."
+            "in the terminal (or export a GIF). With no FILE, reads from stdin; "
+            "press Ctrl-D (EOF) to finish input."
         ),
         epilog=(
             "Controls during playback: q quit, space pause/resume, +/- adjust FPS, "
@@ -108,7 +109,7 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="?",
         default="-",
         metavar="FILE",
-        help="file to send, or '-'/omitted to read stdin",
+        help="file to send, or '-'/omitted to read stdin (press Ctrl-D to finish)",
     )
     parser.add_argument("--fps", type=int, default=DEFAULT_FPS, help="playback frames per second")
     parser.add_argument(

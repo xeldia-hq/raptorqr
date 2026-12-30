@@ -20,7 +20,7 @@ def run_cli(
     args: list[str], input_bytes: bytes | None = None
 ) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(
-        [sys.executable, "-m", "raptorqr.cli", *args],
+        [sys.executable, "-m", "raptorqr", *args],
         cwd=ROOT,
         input=input_bytes,
         capture_output=True,
@@ -39,6 +39,8 @@ def test_help() -> None:
     assert proc.returncode == 0
     assert b"usage: raptorqr" in proc.stdout
     assert b"--strategy" in proc.stdout
+    assert b"reads from stdin" in proc.stdout
+    assert b"press Ctrl-D" in proc.stdout
 
 
 def test_app_version() -> None:
@@ -175,7 +177,7 @@ def test_pty_playback_and_controls(tmp_path: Path) -> None:
             [
                 sys.executable,
                 "-m",
-                "raptorqr.cli",
+                "raptorqr",
                 str(payload),
                 "--fps",
                 "30",

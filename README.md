@@ -33,6 +33,13 @@ Run the CLI without installing anything:
 uvx raptorqr --help
 ```
 
+Or, if the package is importable (for example, installed in the current
+environment), run it as a module:
+
+```bash
+python -m raptorqr --help
+```
+
 Install the CLI in an isolated environment:
 
 ```bash
@@ -66,6 +73,8 @@ Send text from stdin:
 cat secret.txt | raptorqr
 echo "Hello, world!" | raptorqr
 ```
+
+With no file argument, the CLI reads from stdin; press Ctrl-D (EOF) to finish input.
 
 Tune the QR profile and playback:
 
