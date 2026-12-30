@@ -14,7 +14,9 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from . import __version__
+from .autotune import AUTO_MAX_QR_VERSION, choose_fps, choose_order, choose_qr_version
 from .fec import DEFAULT_RAPTORQ_REPAIR_PERCENT, FECError
+from .preprocess import preprocess_payload
 from .protocol import PacketizeResult, packetize
 from .qr import (
     ECC_LEVELS,
@@ -33,7 +35,6 @@ from .scheduler import (
     normalize_playback_strategy,
 )
 from .terminal import (
-    DEFAULT_FPS,
     MAX_FPS,
     MIN_FPS,
     PlayerState,
@@ -132,19 +133,19 @@ def build_parser() -> argparse.ArgumentParser:
         "-f",
         "--fps",
         type=int,
-        default=DEFAULT_FPS,
+        default=None,
         metavar="N",
-        help=f"playback speed in frames per second, {MIN_FPS}-{MAX_FPS} (default: {DEFAULT_FPS})",
+        help=f"playback speed in frames per second, {MIN_FPS}-{MAX_FPS} (default: auto)",
     )
     parser.add_argument(
         "-q",
         "--qr-version",
         type=int,
-        default=DEFAULT_QR_VERSION,
+        default=None,
         metavar="V",
         help=(
             f"QR density/version {MIN_QR_VERSION}-{MAX_QR_VERSION}; "
-            f"auto-shrinks to fit terminal (default: {DEFAULT_QR_VERSION})"
+            "auto-fits terminal (default: auto)"
         ),
     )
     parser.add_argument(
@@ -159,11 +160,8 @@ def build_parser() -> argparse.ArgumentParser:
         "-o",
         "--order",
         choices=list(CLI_ORDER_NAMES),
-        default=DEFAULT_ORDER,
-        help=(
-            f"frame order: fast (source-first), balanced, or spread (interleaved) "
-            f"(default: {DEFAULT_ORDER})"
-        ),
+        default=None,
+        help="frame order: fast (source-first), balanced, or spread (interleaved) (default: auto)",
     )
     parser.add_argument(
         "-r",
@@ -246,28 +244,30 @@ def _terminal_size() -> tuple[int, int]:
     return columns or 80, lines or 24
 
 
-def _resolve_version(version: int, gif: str | None) -> int:
+def _max_terminal_version(gif: str | None) -> int:
+    """Maximum QR version allowed for the current output target."""
     if gif is not None:
-        return version
+        return AUTO_MAX_QR_VERSION
     if not sys.stdout.isatty():
         raise CliError(
             "refusing to play a QR stream to a non-TTY output; "
             "use --gif PATH to export, or run in a terminal"
         )
     columns, lines = _terminal_size()
-    if fits_viewport(version, columns, lines):
-        return version
-    fitting = largest_fitting_version(version, columns, lines)
+    fitting = largest_fitting_version(MAX_QR_VERSION, columns, lines)
     if fitting is None:
         need_columns, need_lines = required_viewport(1)
         raise CliError(
             f"terminal is too small ({columns}x{lines}); a V1 QR needs {need_columns}x{need_lines}"
         )
-    print(
-        f"raptorqr: V{version} QR does not fit the terminal ({columns}x{lines}); using V{fitting}",
-        file=sys.stderr,
-    )
     return fitting
+
+
+def _resolve_version(version: int, gif: str | None) -> int:
+    """Clamp an explicit QR version silently to fit the terminal."""
+    if gif is not None:
+        return version
+    return min(version, _max_terminal_version(gif))
 
 
 def _frame_positions(orders: PlaybackOrders) -> tuple[int, int]:
@@ -543,19 +543,36 @@ def play(
 
 
 def _run(args: argparse.Namespace) -> int:
-    if not MIN_FPS <= args.fps <= MAX_FPS:
+    if args.fps is not None and not MIN_FPS <= args.fps <= MAX_FPS:
         raise CliError(f"--fps must be between {MIN_FPS} and {MAX_FPS}, got {args.fps}")
 
-    try:
-        requested_version = normalize_version(args.qr_version)
-    except QRError as exc:
-        raise CliError(str(exc)) from exc
-    version = _resolve_version(requested_version, args.gif)
+    requested_version: int | None = None
+    if args.qr_version is not None:
+        try:
+            requested_version = normalize_version(args.qr_version)
+        except QRError as exc:
+            raise CliError(str(exc)) from exc
+        max_version = _resolve_version(requested_version, args.gif)
+    else:
+        max_version = _max_terminal_version(args.gif)
+
     data, is_text, filename, mime = read_input(args.input, args.name, args.mime)
     if not data:
         raise CliError("no input data. Provide a file path or pipe data to stdin.")
 
     try:
+        if requested_version is not None:
+            version = max_version
+        else:
+            preprocessed = preprocess_payload(
+                data,
+                is_text=is_text,
+                compress=not args.raw,
+                filename=filename,
+                mime_type=mime,
+            )
+            version = choose_qr_version(preprocessed.data_length, args.ecc, max_version)
+
         mtu = transport_mtu(version, args.ecc)
         if mtu <= 4:
             raise CliError(
@@ -563,7 +580,6 @@ def _run(args: argparse.Namespace) -> int:
                 f"(MTU {mtu}); choose a larger version or lower ECC"
             )
 
-        strategy = normalize_playback_strategy(CLI_ORDER_MAP[args.order])
         result = packetize(
             data,
             is_text=is_text,
@@ -572,6 +588,13 @@ def _run(args: argparse.Namespace) -> int:
             mime_type=mime,
             max_transport_payload_size=mtu,
             repair_percent=DEFAULT_RAPTORQ_REPAIR_PERCENT,
+        )
+        source_frames = len(result.source_packet_indices)
+        fps = args.fps if args.fps is not None else choose_fps(source_frames)
+        strategy = (
+            normalize_playback_strategy(CLI_ORDER_MAP[args.order])
+            if args.order is not None
+            else choose_order(source_frames)
         )
         orders = create_playback_orders(
             result.source_packet_indices,
@@ -585,14 +608,14 @@ def _run(args: argparse.Namespace) -> int:
                 orders,
                 version=version,
                 ecc=args.ecc,
-                fps=args.fps,
+                fps=fps,
             )
         return play(
             result,
             orders,
             version=version,
             ecc=args.ecc,
-            fps=args.fps,
+            fps=fps,
             invert=args.invert,
             filename=filename or "stdin",
             mime_type=mime,

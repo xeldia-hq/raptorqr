@@ -219,3 +219,64 @@ def test_pty_playback_and_controls(tmp_path: Path) -> None:
     assert b"Space pause" in output
     assert b"q quit" in output
     assert b"\xe2\x96" in output  # half-block characters
+
+
+def test_auto_version_scales_with_payload_size(tmp_path: Path) -> None:
+    tiny_gif = tmp_path / "tiny.gif"
+    large_gif = tmp_path / "large.gif"
+    assert run_cli(["-g", str(tiny_gif)], b"hi").returncode == 0
+    assert run_cli(["-g", str(large_gif)], os.urandom(20_000)).returncode == 0
+    with open_gif(tiny_gif) as tiny, open_gif(large_gif) as large:
+        # 1 source + 1 repair frame for tiny single-frame payload.
+        assert tiny.n_frames == 2
+        assert large.n_frames > tiny.n_frames
+
+
+@pytest.mark.skipif(os.name != "posix", reason="pty playback test is POSIX-only")
+def test_pty_silent_shrink_and_auto_tune(tmp_path: Path) -> None:
+    import fcntl
+    import pty
+    import struct
+    import termios
+
+    def run_pty(args: list[str], rows: int = 28, cols: int = 80) -> tuple[int, bytes]:
+        pid, fd = pty.fork()
+        if pid == 0:  # pragma: no cover - child process
+            fcntl.ioctl(1, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
+            os.execvpe(sys.executable, [sys.executable, "-m", "raptorqr", *args], os.environ)
+            os._exit(127)
+        try:
+            time.sleep(1.0)
+            os.write(fd, b"q")
+            out = bytearray()
+            while True:
+                try:
+                    chunk = os.read(fd, 65536)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                out += chunk
+            _, status = os.waitpid(pid, 0)
+        finally:
+            os.close(fd)
+        return os.waitstatus_to_exitcode(status), bytes(out)
+
+    # Explicit V40 silently clamps to fit 80x28 terminal (V7 = 53 cols wide) with no warning.
+    big = tmp_path / "big.bin"
+    big.write_bytes(os.urandom(4096))
+    code, out = run_pty([str(big), "-q", "40"], rows=28, cols=80)
+    assert code == 0, out
+    assert b"does not fit" not in out
+    assert b" " * 53 in out
+    assert b"15 FPS" in out
+    assert b"balanced" in out
+
+    # Tiny file payload (25 bytes w/ metadata) auto-selects V3-L, 2 FPS, and fast order.
+    tiny = tmp_path / "tiny.txt"
+    tiny.write_bytes(b"hello")
+    code, out = run_pty([str(tiny)], rows=32, cols=80)
+    assert code == 0, out
+    assert b"2 FPS" in out
+    assert b"fast" in out
+    assert b"V3-L" in out
