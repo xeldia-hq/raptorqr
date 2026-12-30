@@ -104,7 +104,8 @@ controls:
 
 - `Space`: pause / resume
 - `+` / `-`: increase / decrease FPS (`1`–`60`)
-- `[` / `]`: decrease / increase QR version (bounded by terminal size)
+- `,` / `.` (or `<` / `>`): decrease / increase QR version by `1`
+- `[` / `]`: decrease / increase QR version by `5` (clamped to terminal size)
 - `e`: cycle QR error correction (`L` → `M` → `Q` → `H`)
 - `o`: cycle frame order (`fast` → `balanced` → `spread`)
 - `r`: toggle raw / DEFLATE compression
@@ -216,6 +217,7 @@ decoded payload length.
 
 | raptorqr (Python) | `@raptorqr/core` | Transport | FEC codec | Notes |
 | --- | --- | --- | --- | --- |
+| `0.2.x` | `0.1.x` | v1, 8-byte header + CRC-32C | RaptorQ (`symbolIndex = 31`) | Auto-tuning CLI, live controls; deprecated `js-rlnc` detected but not decoded |
 | `0.1.x` | `0.1.x` | v1, 8-byte header + CRC-32C | RaptorQ (`symbolIndex = 31`) | Deprecated `js-rlnc` packets are detected but not decoded |
 
 The modern RaptorQ path is the only FEC codec implemented. The deprecated JS

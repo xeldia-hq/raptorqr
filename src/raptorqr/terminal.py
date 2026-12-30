@@ -27,14 +27,15 @@ SHOW_CURSOR = "\x1b[?25h"
 CURSOR_HOME = "\x1b[H"
 CLEAR_SCREEN = "\x1b[2J\x1b[H"
 ERASE_TO_EOL = "\x1b[K"
+ERASE_TO_EOS = "\x1b[J"
 RESET = "\x1b[0m"
 
 BAR_FILL = "\u2588"
 BAR_EMPTY = "\u2591"
 DEFAULT_BAR_WIDTH = 16
 CONTROLS_HELP = (
-    "Space pause \u00b7 +/- FPS \u00b7 [/] QR \u00b7 "
-    "e ECC \u00b7 o order \u00b7 r raw \u00b7 i invert \u00b7 q quit"
+    "Space pause \u00b7 +/- FPS \u00b7 ,/. QR\u00b11 \u00b7 [/] \u00b15 \u00b7 "
+    "e ECC \u00b7 o ord \u00b7 r raw \u00b7 i inv \u00b7 q"
 )
 
 LIGHT_STYLE = "\x1b[47m\x1b[30m"  # white background, black foreground
@@ -212,32 +213,42 @@ def format_footer(
     max_lines: int = 3,
 ) -> str:
     """Build a multi-line footer with status, progress, active settings and help."""
+    # Keep a 1-column margin on terminals so the final character never auto-wraps
+    # and pushes the bottom footer line off-screen.
+    safe_width = max(1, width - 1) if width is not None else None
     if max_lines <= 1:
         if notice:
-            return truncate_line(notice, width) if width is not None else notice
+            return truncate_line(notice, safe_width) if safe_width is not None else notice
         return format_status(
             state,
             filename=filename,
             size=size,
             compressed=compressed,
             strategy=strategy,
-            width=width,
+            width=safe_width,
         )
 
     status_label = "PAUSED " if state.paused else "PLAYING"
     pass_idx = state.pass_index if state.pass_index is not None else state.frame_index
     pass_cnt = state.pass_count if state.pass_count is not None else state.frame_count
-    bar_width = 10 if (width is not None and width < 70) else DEFAULT_BAR_WIDTH
-    bar = format_progress_bar(pass_idx + 1, pass_cnt, width=bar_width)
     cycle = f"loop {state.loop}" if state.loop > 0 else "init"
-    status_line = " \u00b7 ".join(
-        [
+    if safe_width is not None and safe_width < 52:
+        status_parts = [
+            status_label.strip(),
+            f"f{pass_idx + 1}/{pass_cnt}",
+            cycle,
+            f"{state.fps} FPS",
+        ]
+    else:
+        bar_width = 10 if (safe_width is not None and safe_width < 70) else DEFAULT_BAR_WIDTH
+        bar = format_progress_bar(pass_idx + 1, pass_cnt, width=bar_width)
+        status_parts = [
             f"{status_label} {bar}",
             f"frame {pass_idx + 1}/{pass_cnt}",
             cycle,
             f"{state.fps} FPS",
         ]
-    )
+    status_line = " \u00b7 ".join(status_parts)
 
     if notice:
         info_line = notice
@@ -254,7 +265,7 @@ def format_footer(
         if invert:
             info_parts.append("inverted")
         info_line = " \u00b7 ".join(info_parts)
-        if width is not None and len(info_line) > width and mime_type:
+        if safe_width is not None and len(info_line) > safe_width and mime_type:
             info_parts.remove(mime_type)
             info_line = " \u00b7 ".join(info_parts)
 
@@ -263,8 +274,8 @@ def format_footer(
         if max_lines == 2
         else [status_line, info_line, CONTROLS_HELP]
     )
-    if width is not None:
-        lines = [truncate_line(line, width) for line in lines]
+    if safe_width is not None:
+        lines = [truncate_line(line, safe_width) for line in lines]
     return "\n".join(lines)
 
 
@@ -496,7 +507,7 @@ class TerminalPlayer:
                         ]
                         prefix = CLEAR_SCREEN if self._pending_clear else CURSOR_HOME
                         self._pending_clear = False
-                        output.write(prefix + "\n".join([*current, *status_lines]))
+                        output.write(prefix + "\n".join([*current, *status_lines]) + ERASE_TO_EOS)
                         output.flush()
                         dirty = False
 

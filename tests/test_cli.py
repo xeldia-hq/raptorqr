@@ -47,7 +47,7 @@ def test_help() -> None:
 def test_app_version() -> None:
     proc = run_cli(["--version"])
     assert proc.returncode == 0
-    assert b"raptorqr" in proc.stdout
+    assert b"raptorqr 0.2.0" in proc.stdout
 
 
 def test_gif_from_stdin(tmp_path: Path) -> None:
@@ -217,7 +217,7 @@ def test_pty_playback_and_controls(tmp_path: Path) -> None:
     assert b"inverted" in output
     assert b"raw" in output
     assert b"Space pause" in output
-    assert b"q quit" in output
+    assert b",/. QR" in output
     assert b"\xe2\x96" in output  # half-block characters
 
 
@@ -280,3 +280,34 @@ def test_pty_silent_shrink_and_auto_tune(tmp_path: Path) -> None:
     assert b"2 FPS" in out
     assert b"fast" in out
     assert b"V3-L" in out
+
+    # Live QR version keys: '.' (+1), ']' (+5 clamped to fit), ',' (-1), '[' (-5).
+    pid, fd = pty.fork()
+    if pid == 0:  # pragma: no cover - child process
+        fcntl.ioctl(1, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 80, 0, 0))
+        os.execvpe(
+            sys.executable,
+            [sys.executable, "-m", "raptorqr", str(tiny), "-q", "3"],
+            os.environ,
+        )
+        os._exit(127)
+    try:
+        time.sleep(1.0)
+        os.write(fd, b".],[q")
+        out_buf = bytearray()
+        while True:
+            try:
+                chunk = os.read(fd, 65536)
+            except OSError:
+                break
+            if not chunk:
+                break
+            out_buf += chunk
+        _, status = os.waitpid(pid, 0)
+    finally:
+        os.close(fd)
+    assert os.waitstatus_to_exitcode(status) == 0, bytes(out_buf)
+    assert b"V3-L" in out_buf
+    assert b"V4-L" in out_buf
+    assert b"V9-L" in out_buf
+    assert b"V8-L" in out_buf

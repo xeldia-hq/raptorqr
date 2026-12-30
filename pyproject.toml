@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "raptorqr"
-version = "0.1.0"
+version = "0.2.0"
 description = "Wire-compatible Python library and terminal CLI for RaptorQR animated-QR transfers"
 readme = "README.md"
 license = { text = "MIT" }
@@ -60,6 +60,7 @@ include = [
   "/tests/fixtures/*.json",
   "/scripts/*.mjs",
   "/README.md",
+  "/CHANGELOG.md",
   "/LICENSE",
   "/SPEC.md",
 ]

@@ -186,8 +186,8 @@ def test_format_footer_three_lines_and_fallbacks() -> None:
     assert "Balanced" in lines[1]
     assert "inverted" in lines[1]
     assert "Space pause" in lines[2]
-    assert "i invert" in lines[2]
-    assert "q quit" in lines[2]
+    assert ",/. QR" in lines[2]
+    assert "i inv" in lines[2]
 
     init_state = PlayerState(0, 6, 10, True, loop=0, pass_index=0, pass_count=3)
     two_line = format_footer(
@@ -277,9 +277,29 @@ def test_player_controls_and_cleanup() -> None:
     assert text.startswith(ENTER_ALT_SCREEN)
     assert text.endswith(EXIT_ALT_SCREEN)
     assert CURSOR_HOME in text
+    assert "\x1b[J" in text
     assert "fps=11" in text
     assert "paused=True" in text
     assert "fps=10" in text
+
+
+def test_format_footer_narrow_width_scales() -> None:
+    state = PlayerState(1, 5, 12, False, loop=1, pass_index=1, pass_count=5)
+    footer = format_footer(
+        state,
+        filename="report.pdf",
+        size=4096,
+        compressed=True,
+        strategy="fast",
+        version=5,
+        ecc="L",
+        mime_type="application/pdf",
+        width=48,
+    )
+    for line in footer.split("\n"):
+        assert len(line) <= 47
+    assert "f2/5" in footer
+    assert "12 FPS" in footer
 
 
 def test_player_loop_start_validation() -> None:

@@ -40,7 +40,6 @@ from .terminal import (
     PlayerState,
     TerminalPlayer,
     TtyKeySource,
-    fits_viewport,
     format_footer,
     largest_fitting_version,
     render_qr_lines,
@@ -116,8 +115,8 @@ def build_parser() -> argparse.ArgumentParser:
             "press Ctrl-D (EOF) to finish input."
         ),
         epilog=(
-            "Controls during playback: Space pause/resume, +/- FPS, [/] QR version, "
-            "e ECC, o order, r raw/compress, i invert, q/Ctrl-C quit. "
+            "Controls during playback: Space pause/resume, +/- FPS, ,/. (< / >) QR ±1, "
+            "[/] QR ±5, e ECC, o order, r raw/compress, i invert, q/Ctrl-C quit. "
             "Use 'raptorqr decode INPUT' (requires raptorqr[decode]) to reconstruct "
             "a transfer from a GIF, image, or directory of QR images."
         ),
@@ -404,6 +403,10 @@ def play(
         footer_lines = min(3, max(1, lines - qr_rows_now))
 
     def status(state: PlayerState) -> str:
+        # Re-read terminal dimensions on every redraw so live resizes stay scaled.
+        cols_now, rows_now = _terminal_size()
+        _, qr_rows_now = required_viewport(active_version, status_bar=False)
+        footer_now = min(3, max(1, rows_now - qr_rows_now))
         active_notice = notice_text if (notice_text and time.monotonic() < notice_until) else None
         return format_footer(
             state,
@@ -416,8 +419,8 @@ def play(
             mime_type=mime_type,
             invert=active_invert,
             notice=active_notice,
-            width=columns,
-            max_lines=footer_lines,
+            width=cols_now,
+            max_lines=footer_now,
         )
 
     def handle_key(key: str) -> bool:
@@ -491,22 +494,32 @@ def play(
             player.update_stream(frame_count, loop_start=loop_start, reset=True, clear=False)
             return True
 
-        if key in ("[", "]"):
-            delta = -1 if key == "[" else 1
-            target_version = active_version + delta
-            if target_version < MIN_QR_VERSION:
-                set_notice(f"already at min V{MIN_QR_VERSION}")
-                return True
-            if target_version > MAX_QR_VERSION:
-                set_notice(f"already at max V{MAX_QR_VERSION}")
-                return True
+        version_deltas = {",": -1, "<": -1, ".": 1, ">": 1, "[": -5, "]": 5}
+        if key in version_deltas:
+            delta = version_deltas[key]
             cols, rows = _terminal_size()
-            if delta > 0 and not fits_viewport(target_version, cols, rows):
-                need_cols, need_rows = required_viewport(target_version)
-                set_notice(
-                    f"V{target_version} needs {need_cols}x{need_rows} (have {cols}x{rows})"
-                )
-                return True
+            if delta < 0:
+                if active_version <= MIN_QR_VERSION:
+                    set_notice(f"already at min V{MIN_QR_VERSION}")
+                    return True
+                target_version = max(MIN_QR_VERSION, active_version + delta)
+                while (
+                    target_version < active_version
+                    and transport_mtu(target_version, active_ecc) <= 4
+                ):
+                    target_version += 1
+                if target_version == active_version:
+                    set_notice(f"V{active_version}-{active_ecc} is smallest valid size")
+                    return True
+            else:
+                max_fit = largest_fitting_version(MAX_QR_VERSION, cols, rows)
+                if max_fit is None or active_version >= max_fit:
+                    if active_version >= MAX_QR_VERSION:
+                        set_notice(f"already at max V{MAX_QR_VERSION}")
+                    else:
+                        set_notice(f"V{active_version} is max for {cols}x{rows}")
+                    return True
+                target_version = min(max_fit, active_version + delta)
             try:
                 new_result = packetize_for(target_version, active_ecc, active_compress)
             except (CliError, FECError, QRError, ValueError) as exc:
