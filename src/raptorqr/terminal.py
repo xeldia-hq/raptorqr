@@ -33,7 +33,7 @@ RESET = "\x1b[0m"
 BAR_FILL = "\u2588"
 BAR_EMPTY = "\u2591"
 DEFAULT_BAR_WIDTH = 16
-CONTROLS_HELP = "Space pause | +/- FPS | o ord | i inv | q"
+CONTROLS_HELP = "Space pause | +/- FPS | o ord | q"
 
 LIGHT_STYLE = "\x1b[47m\x1b[30m"  # white background, black foreground
 DARK_STYLE = "\x1b[40m\x1b[37m"  # black background, white foreground
@@ -242,6 +242,8 @@ def format_footer(
             cycle,
             f"{state.fps} FPS",
         ]
+    if max_lines == 2:
+        status_parts.append(strategy)
     status_line = " \u00b7 ".join(status_parts)
 
     info_parts = [filename, format_bytes(size)]
@@ -259,6 +261,14 @@ def format_footer(
     if safe_width is not None and len(info_line) > safe_width and mime_type:
         info_parts.remove(mime_type)
         info_line = " \u00b7 ".join(info_parts)
+    if safe_width is not None and len(info_line) > safe_width:
+        tail = " \u00b7 ".join(info_parts[1:])
+        avail = safe_width - len(tail) - 3
+        if avail >= 4:
+            info_parts[0] = truncate_line(filename, avail)
+            info_line = " \u00b7 ".join(info_parts)
+        else:
+            info_line = tail
 
     lines = (
         [status_line, CONTROLS_HELP] if max_lines == 2 else [status_line, info_line, CONTROLS_HELP]
@@ -450,7 +460,8 @@ class TerminalPlayer:
         shown = 0
         current = list(self._frame_lines(0))
         dirty = True
-        next_frame = self._clock()
+        last_frame_time = self._clock()
+        next_frame = last_frame_time
 
         try:
             with alternate_screen(output):
@@ -473,6 +484,7 @@ class TerminalPlayer:
                             current = list(self._frame_lines(index))
                         shown += 1
                         dirty = True
+                        last_frame_time = now
                         next_frame = now + 1.0 / fps
 
                     if dirty:
@@ -511,16 +523,19 @@ class TerminalPlayer:
                         dirty = True
                     elif key in ("+", "="):
                         fps = clamp_fps(fps + 1)
+                        next_frame = last_frame_time + 1.0 / fps
                         dirty = True
                     elif key in ("-", "_"):
                         fps = clamp_fps(fps - 1)
+                        next_frame = last_frame_time + 1.0 / fps
                         dirty = True
                     elif self._on_key is not None and self._on_key(key):
                         if self._pending_reset:
                             index = 0
                             loop = 1 if self._loop_start == 0 else 0
                             shown = 0
-                            next_frame = self._clock()
+                            last_frame_time = self._clock()
+                            next_frame = last_frame_time
                             self._pending_reset = False
                         if self._pending_refresh:
                             if index >= self._frame_count:

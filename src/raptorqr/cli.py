@@ -112,7 +112,7 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         epilog=(
             "Controls during playback: Space pause/resume, +/- FPS, "
-            "o order, i invert, q/Ctrl-C quit. "
+            "o order, q/Ctrl-C quit. "
             "Use 'raptorqr decode INPUT' (requires raptorqr[decode]) to reconstruct "
             "a transfer from a GIF, image, or directory of QR images."
         ),
@@ -325,7 +325,6 @@ def play(
 ) -> int:
     """Run the terminal player with wire-safe live controls."""
     active_orders = orders
-    active_invert = invert
     active_strategy = strategy
     cache: dict[int, list[str]] = {}
 
@@ -334,7 +333,7 @@ def play(
         cached = cache.get(packet_index)
         if cached is None:
             matrix = encode_qr_matrix(result.frames[packet_index], version, ecc)
-            cached = render_qr_lines(matrix, invert=active_invert)
+            cached = render_qr_lines(matrix, invert=invert)
             if len(cache) >= FRAME_CACHE_SIZE:
                 cache.pop(next(iter(cache)))
             cache[packet_index] = cached
@@ -354,18 +353,13 @@ def play(
             version=version,
             ecc=ecc,
             mime_type=mime_type,
-            invert=active_invert,
+            invert=invert,
             width=cols_now,
             max_lines=footer_now,
         )
 
     def handle_key(key: str) -> bool:
-        nonlocal active_orders, active_invert, active_strategy
-
-        if key in ("i", "I"):
-            active_invert = not active_invert
-            cache.clear()
-            return True
+        nonlocal active_orders, active_strategy
 
         if key in ("o", "O"):
             active_strategy = _cycle_order(active_strategy)
@@ -374,7 +368,6 @@ def play(
                 result.repair_packet_indices,
                 active_strategy,
             )
-            cache.clear()
             frame_count, loop_start = _frame_positions(active_orders)
             player.update_stream(frame_count, loop_start=loop_start, reset=True, clear=False)
             return True

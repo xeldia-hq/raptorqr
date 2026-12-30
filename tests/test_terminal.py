@@ -185,7 +185,7 @@ def test_format_footer_three_lines_and_fallbacks() -> None:
     assert "V10-M" in lines[1]
     assert "Balanced" in lines[1]
     assert "inverted" in lines[1]
-    assert lines[2] == "Space pause | +/- FPS | o ord | i inv | q"
+    assert lines[2] == "Space pause | +/- FPS | o ord | q"
 
     init_state = PlayerState(0, 6, 10, True, loop=0, pass_index=0, pass_count=3)
     two_line = format_footer(
@@ -199,6 +199,7 @@ def test_format_footer_three_lines_and_fallbacks() -> None:
     assert len(two_line) == 2
     assert "PAUSED" in two_line[0]
     assert "init" in two_line[0]
+    assert "Fast start" in two_line[0]
     assert "Space pause" in two_line[1]
 
     one_line = format_footer(
@@ -285,19 +286,22 @@ def test_format_footer_narrow_width_scales() -> None:
     state = PlayerState(1, 5, 12, False, loop=1, pass_index=1, pass_count=5)
     footer = format_footer(
         state,
-        filename="report.pdf",
+        filename="very-long-report-filename-for-transfer.pdf",
         size=4096,
         compressed=True,
-        strategy="fast",
+        strategy="balanced",
         version=5,
         ecc="L",
         mime_type="application/pdf",
         width=48,
     )
-    for line in footer.split("\n"):
+    lines = footer.split("\n")
+    for line in lines:
         assert len(line) <= 47
-    assert "f2/5" in footer
-    assert "12 FPS" in footer
+    assert "f2/5" in lines[0]
+    assert "12 FPS" in lines[0]
+    assert "V5-L" in lines[1]
+    assert "balanced" in lines[1]
 
 
 def test_player_loop_start_validation() -> None:

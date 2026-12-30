@@ -378,6 +378,9 @@ to `L`, compression on, repair 10 %. (Upstream CLI uses V10, ECC M, 10 FPS,
 `balanced`.)
 Module invocation: the Python CLI can also be run as `python -m raptorqr`
 with the same arguments as the `raptorqr` console script.
+Live playback controls (wire-safe only): `Space` pause/resume, `+`/`-` FPS
+(`1`–`60`), `o` cycle frame order (`fast`, `balanced`, `spread`), `q`/`Ctrl-C`
+quit. QR version, ECC, compression, and invert mode are fixed at startup.
 
 MIME map (upstream): `.txt text/plain`, `.html text/html`, `.css text/css`,
 `.js application/javascript`, `.ts application/typescript`,

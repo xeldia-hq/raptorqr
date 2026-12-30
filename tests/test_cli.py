@@ -47,7 +47,7 @@ def test_help() -> None:
 def test_app_version() -> None:
     proc = run_cli(["--version"])
     assert proc.returncode == 0
-    assert b"raptorqr 0.2.0" in proc.stdout
+    assert b"raptorqr 0.2.1" in proc.stdout
 
 
 def test_gif_from_stdin(tmp_path: Path) -> None:
@@ -191,7 +191,7 @@ def test_pty_playback_and_controls(tmp_path: Path) -> None:
 
     try:
         time.sleep(1.5)
-        # Pause, bump FPS, toggle invert, cycle order, send removed keys, then quit.
+        # Pause, bump FPS, cycle order, send removed keys (including i), then quit.
         os.write(fd, b" +ioer,.[]q")
 
         output = bytearray()
@@ -217,10 +217,10 @@ def test_pty_playback_and_controls(tmp_path: Path) -> None:
     assert b"V4-L" not in output
     assert b"V6-L" not in output
     assert b"balanced" in output
-    assert b"inverted" in output
+    assert b"inverted" not in output
     assert b"compressed" in output
     assert b"raw" not in output
-    assert b"Space pause | +/- FPS | o ord | i inv | q" in output
+    assert b"Space pause | +/- FPS | o ord | q" in output
     assert b",/. QR" not in output
     assert b"\xe2\x96" in output  # half-block characters
 

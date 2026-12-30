@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.2.1
+
+### Fixes & Changes
+
+- **Removed unsafe/broken live playback controls**: Live keys for QR version
+  (`,`/`.`, `<`/`>`, `[`/`]`), ECC (`e`), raw/DEFLATE (`r`), and invert (`i`)
+  have been removed during playback so active transfers cannot break mid-stream.
+  Use `-q`, `-e`, `-r`, and `-i` at startup instead.
+- **Kept wire-safe live controls**: `Space` (pause/resume), `+`/`-` (FPS), `o`
+  (frame order), and `q`/`Ctrl-C` (quit), rendered with `|` separators in the
+  footer (`Space pause | +/- FPS | o ord | q`).
+- **Footer visibility for frame order**: Included the active order strategy in
+  2-line footers and truncated long filenames before trailing settings in 3-line
+  narrow footers so pressing `o` always shows an immediate footer update.
+- **Smoother live controls**: Stopped clearing the QR frame cache when cycling
+  order (`o`), and rescheduled the next frame deadline immediately when
+  adjusting FPS (`+`/`-`).
+- **Cleanup**: Removed unused live re-encoding helpers and the `notice`
+  parameter from `format_footer()`.
+
 ## 0.2.0
 
 ### Highlights

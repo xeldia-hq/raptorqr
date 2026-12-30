@@ -105,12 +105,10 @@ wire-safe live controls:
 - `Space`: pause / resume
 - `+` / `-`: increase / decrease FPS (`1`–`60`)
 - `o`: cycle frame order (`fast` → `balanced` → `spread`)
-- `i`: toggle light-on-dark invert mode
 - `q` / `Ctrl-C`: quit
 
-QR version (`-q`), ECC level (`-e`), and compression (`-r`) are fixed at
-startup because changing them mid-stream alters the packet size or payload
-length and breaks active receivers.
+QR version (`-q`), ECC level (`-e`), compression (`-r`), and invert mode (`-i`)
+are set at startup.
 
 The player uses the alternate screen buffer and always restores the terminal.
 
