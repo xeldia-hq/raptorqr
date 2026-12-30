@@ -38,13 +38,14 @@ def test_help() -> None:
     proc = run_cli(["--help"])
     assert proc.returncode == 0
     assert b"usage: raptorqr" in proc.stdout
-    assert b"--strategy" in proc.stdout
+    assert b"--order" in proc.stdout
+    assert b"--qr-version" in proc.stdout
     assert b"reads from stdin" in proc.stdout
     assert b"press Ctrl-D" in proc.stdout
 
 
 def test_app_version() -> None:
-    proc = run_cli(["--app-version"])
+    proc = run_cli(["--version"])
     assert proc.returncode == 0
     assert b"raptorqr" in proc.stdout
 
@@ -69,10 +70,10 @@ def test_gif_from_file_with_options(tmp_path: Path) -> None:
             str(target),
             "--fps",
             "30",
-            "--strategy",
-            "even-spread",
+            "--order",
+            "spread",
             "--invert",
-            "--filename",
+            "--name",
             "renamed.json",
             "--mime",
             "application/json",
@@ -97,7 +98,7 @@ def test_invalid_fps(tmp_path: Path) -> None:
 
 
 def test_invalid_qr_version(tmp_path: Path) -> None:
-    proc = run_cli(["--version", "99", "--gif", str(tmp_path / "x.gif")], b"data")
+    proc = run_cli(["--qr-version", "99", "--gif", str(tmp_path / "x.gif")], b"data")
     assert proc.returncode == 1
     assert b"QR version" in proc.stderr
 
@@ -171,7 +172,7 @@ def test_pty_playback_and_controls(tmp_path: Path) -> None:
 
     pid, fd = pty.fork()
     if pid == 0:  # pragma: no cover - child process
-        fcntl.ioctl(1, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+        fcntl.ioctl(1, termios.TIOCSWINSZ, struct.pack("HHHH", 28, 80, 0, 0))
         os.execvpe(
             sys.executable,
             [
@@ -181,7 +182,7 @@ def test_pty_playback_and_controls(tmp_path: Path) -> None:
                 str(payload),
                 "--fps",
                 "30",
-                "--version",
+                "--qr-version",
                 "5",
             ],
             os.environ,
@@ -190,8 +191,8 @@ def test_pty_playback_and_controls(tmp_path: Path) -> None:
 
     try:
         time.sleep(1.5)
-        # Pause, bump FPS, then quit. The tty buffers these until read.
-        os.write(fd, b" +q")
+        # Pause, bump FPS, toggle invert, cycle order, cycle ECC, toggle raw, then quit.
+        os.write(fd, b" +ioerq")
 
         output = bytearray()
         while True:
@@ -211,4 +212,10 @@ def test_pty_playback_and_controls(tmp_path: Path) -> None:
     assert b"\x1b[?1049l" in output
     assert b"PAUSED" in output
     assert b"31 FPS" in output
+    assert b"V5-M" in output
+    assert b"balanced" in output
+    assert b"inverted" in output
+    assert b"raw" in output
+    assert b"Space pause" in output
+    assert b"q quit" in output
     assert b"\xe2\x96" in output  # half-block characters

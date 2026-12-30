@@ -17,6 +17,8 @@ from raptorqr.terminal import (
     PlayerState,
     TerminalPlayer,
     format_bytes,
+    format_footer,
+    format_progress_bar,
     format_status,
     largest_fitting_version,
     render_qr_lines,
@@ -138,6 +140,124 @@ def test_format_status() -> None:
         strategy="Fast start",
     )
     assert paused.startswith("PAUSED \u00b7 ")
+
+
+def test_format_progress_bar() -> None:
+    fill = "\u2588"
+    empty = "\u2591"
+    assert format_progress_bar(1, 4, width=8) == f"[{fill * 2}{empty * 6}]  25%"
+    assert format_progress_bar(4, 4, width=8) == f"[{fill * 8}] 100%"
+    assert format_progress_bar(0, 0, width=4) == f"[{empty * 4}]   0%"
+
+
+def test_format_footer_three_lines_and_fallbacks() -> None:
+    state = PlayerState(
+        frame_index=3,
+        frame_count=10,
+        fps=15,
+        paused=False,
+        loop=1,
+        pass_index=1,
+        pass_count=4,
+    )
+    footer = format_footer(
+        state,
+        filename="notes.json",
+        size=2048,
+        compressed=True,
+        strategy="Balanced",
+        version=10,
+        ecc="M",
+        mime_type="application/json",
+        invert=True,
+    )
+    lines = footer.split("\n")
+    assert len(lines) == 3
+    assert "PLAYING" in lines[0]
+    assert "50%" in lines[0]
+    assert "frame 2/4" in lines[0]
+    assert "loop 1" in lines[0]
+    assert "15 FPS" in lines[0]
+    assert "notes.json" in lines[1]
+    assert "2.0 KB" in lines[1]
+    assert "application/json" in lines[1]
+    assert "compressed" in lines[1]
+    assert "V10-M" in lines[1]
+    assert "Balanced" in lines[1]
+    assert "inverted" in lines[1]
+    assert "Space pause" in lines[2]
+    assert "i invert" in lines[2]
+    assert "q quit" in lines[2]
+
+    init_state = PlayerState(0, 6, 10, True, loop=0, pass_index=0, pass_count=3)
+    two_line = format_footer(
+        init_state,
+        filename="stdin",
+        size=10,
+        compressed=False,
+        strategy="Fast start",
+        max_lines=2,
+    ).split("\n")
+    assert len(two_line) == 2
+    assert "PAUSED" in two_line[0]
+    assert "init" in two_line[0]
+    assert "Space pause" in two_line[1]
+
+    one_line = format_footer(
+        init_state,
+        filename="stdin",
+        size=10,
+        compressed=False,
+        strategy="Fast start",
+        max_lines=1,
+    )
+    assert "\n" not in one_line
+    assert one_line.startswith("PAUSED \u00b7 stdin")
+
+
+def test_player_loop_and_pass_tracking() -> None:
+    seen: list[tuple[int, int, int, int]] = []
+    now = 0.0
+
+    def fake_clock() -> float:
+        nonlocal now
+        val = now
+        now += 1.0
+        return val
+
+    class StopAfter(IteratorKeySource):
+        def __init__(self, count: int) -> None:
+            super().__init__([])
+            self._left = count
+
+        def read(self, timeout: float) -> str | None:
+            del timeout
+            self._left -= 1
+            return "q" if self._left <= 0 else None
+
+    player = TerminalPlayer(
+        frame_lines=lambda index: [f"f-{index}"],
+        frame_count=5,
+        status=lambda s: (
+            seen.append((s.frame_index, s.loop, s.pass_index or 0, s.pass_count or 0)) or ""
+        ),
+        fps=10,
+        output=io.StringIO(),
+        keys=StopAfter(7),
+        clock=fake_clock,
+        loop_start=2,
+    )
+    player.run()
+
+    assert seen == [
+        (0, 0, 0, 2),
+        (1, 0, 1, 2),
+        (2, 1, 0, 3),
+        (3, 1, 1, 3),
+        (4, 1, 2, 3),
+        (2, 2, 0, 3),
+        (3, 2, 1, 3),
+    ]
 
 
 def test_player_controls_and_cleanup() -> None:

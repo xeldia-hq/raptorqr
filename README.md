@@ -79,50 +79,63 @@ With no file argument, the CLI reads from stdin; press Ctrl-D (EOF) to finish in
 Tune the QR profile and playback:
 
 ```bash
-raptorqr --fps 20 --version 20 --ecc L --strategy balanced document.pdf
-raptorqr --no-compress --invert --mime text/plain --filename note.txt document.txt
+raptorqr -f 20 -q 24 -e L -o balanced document.pdf
+raptorqr -r -i -m text/plain -n note.txt document.txt
 ```
 
 Export an animated GIF instead of playing:
 
 ```bash
-raptorqr --gif stream.gif document.pdf
+raptorqr -g stream.gif document.pdf
 ```
 
-Decode a GIF, a single QR image, or a directory of QR frame images back into a file:
+Decode a GIF, a single QR image, or a directory of QR frame images back into a
+file (requires the optional `decode` extra: `pip install 'raptorqr[decode]'`):
 
 ```bash
 raptorqr decode stream.gif -o document.pdf
 raptorqr decode frame.png -o document.pdf
 raptorqr decode frames/ -o document.pdf
-raptorqr decode stream.gif --stdout
+raptorqr decode stream.gif -s
 ```
 
-During playback: `q` quits, `Space` pauses/resumes, `+`/`-` change FPS and
-`Ctrl-C` quits. The player uses the alternate screen buffer and always restores
-the terminal.
+During playback, the footer shows status, progress, active settings, and live
+controls:
+
+- `Space`: pause / resume
+- `+` / `-`: increase / decrease FPS (`1`–`60`)
+- `[` / `]`: decrease / increase QR version (bounded by terminal size)
+- `e`: cycle QR error correction (`L` → `M` → `Q` → `H`)
+- `o`: cycle frame order (`fast` → `balanced` → `spread`)
+- `r`: toggle raw / DEFLATE compression
+- `i`: toggle light-on-dark invert mode
+- `q` / `Ctrl-C`: quit
+
+The player uses the alternate screen buffer and always restores the terminal.
 
 ### Flags
 
-| Flag | Meaning |
-| --- | --- |
-| `--fps N` | Playback frame rate (default 10) |
-| `--version V` | QR version 1–40 (default 10) |
-| `--ecc {L,M,Q,H}` | QR error correction level (default M) |
-| `--strategy S` | `fast-start`, `balanced` (default) or `even-spread` |
-| `--no-compress` | Disable raw-DEFLATE compression |
-| `--invert` | Light-on-dark rendering for light terminal themes |
-| `--filename NAME` | Override the filename carried in the stream |
-| `--mime TYPE` | Override the MIME type carried in the stream |
-| `--gif PATH` | Export an animated GIF instead of playing |
-| `-V`, `--app-version` | Print the `raptorqr` version |
+| Flag | Default | Options / Notes |
+| --- | --- | --- |
+| `-f`, `--fps N` | `15` | Playback speed in frames per second (`1`–`60`) |
+| `-q`, `--qr-version V` | `20` | QR density/version (`1`–`40`); auto-shrinks to fit terminal |
+| `-e`, `--ecc LEVEL` | `L` | QR error correction: `L` (fastest), `M`, `Q`, `H` (most resilient) |
+| `-o`, `--order MODE` | `fast` | Frame order: `fast` (source-first), `balanced`, `spread` (interleaved) |
+| `-r`, `--raw` | off | Send raw bytes without DEFLATE compression |
+| `-i`, `--invert` | off | Render light-on-dark for light terminal themes |
+| `-n`, `--name NAME` | input name | Override the filename metadata sent in the stream |
+| `-m`, `--mime TYPE` | auto | Override MIME type (e.g. `text/plain`, `application/json`, `application/pdf`, `image/png`, `application/octet-stream`; any valid MIME type is accepted) |
+| `-g`, `--gif PATH` | — | Export an animated GIF instead of playing in the terminal |
+| `-V`, `--version` | — | Print the `raptorqr` version and exit |
 
 ### `decode` flags
+
+Requires `pip install 'raptorqr[decode]'` (`zxing-cpp` + `Pillow`).
 
 | Flag | Meaning |
 | --- | --- |
 | `-o`, `--output PATH` | Write the decoded file to `PATH` (default: transmitted filename or `recovered.bin`) |
-| `--stdout` | Write decoded bytes to stdout instead of a file |
+| `-s`, `--stdout` | Write decoded bytes to stdout instead of a file |
 
 ## Library API
 

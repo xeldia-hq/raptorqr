@@ -364,10 +364,14 @@ Upstream CLI behavior:
 - Canonical packet order is displayed (no playback reordering).
 
 Python CLI extensions (design, not upstream):
-`--fps`, `--version`, `--ecc`, `--strategy`, `--no-compress`, `--invert`,
-`--filename`, `--mime`, `--gif <out.gif>`, plus `decode <input>`.
-Defaults mirror the upstream CLI: V10, ECC M, 10 FPS, `balanced`, compression
-on, repair 10 %.
+`-f`/`--fps`, `-q`/`--qr-version`, `-e`/`--ecc`, `-o`/`--order` (`fast`,
+`balanced`, `spread`), `-r`/`--raw`, `-i`/`--invert`, `-n`/`--name`,
+`-m`/`--mime`, `-g`/`--gif <out.gif>`, `-V`/`--version`, plus
+`decode <input>` (`-o`/`--output`, `-s`/`--stdout`; optional `raptorqr[decode]`
+extra).
+Defaults are tuned for larger screens and higher throughput: V20, ECC L,
+15 FPS, `fast` (`fast-start`), compression on, repair 10 %. (Upstream CLI uses
+V10, ECC M, 10 FPS, `balanced`.)
 Module invocation: the Python CLI can also be run as `python -m raptorqr`
 with the same arguments as the `raptorqr` console script.
 

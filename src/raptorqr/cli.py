@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import shutil
 import sys
+import time
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -17,6 +18,8 @@ from .fec import DEFAULT_RAPTORQ_REPAIR_PERCENT, FECError
 from .protocol import PacketizeResult, packetize
 from .qr import (
     ECC_LEVELS,
+    MAX_QR_VERSION,
+    MIN_QR_VERSION,
     QRError,
     encode_qr_matrix,
     max_byte_capacity,
@@ -24,11 +27,9 @@ from .qr import (
     normalize_version,
 )
 from .scheduler import (
-    PLAYBACK_STRATEGIES,
     PlaybackOrders,
     PlaybackStrategy,
     create_playback_orders,
-    format_playback_strategy,
     normalize_playback_strategy,
 )
 from .terminal import (
@@ -39,7 +40,7 @@ from .terminal import (
     TerminalPlayer,
     TtyKeySource,
     fits_viewport,
-    format_status,
+    format_footer,
     largest_fitting_version,
     render_qr_lines,
     required_viewport,
@@ -72,8 +73,23 @@ MIME_TYPES = {
     ".bin": "application/octet-stream",
 }
 DEFAULT_MIME_TYPE = "application/octet-stream"
-DEFAULT_QR_VERSION = 10
-DEFAULT_ECC = "M"
+DEFAULT_QR_VERSION = 20
+DEFAULT_ECC = "L"
+
+CLI_ORDER_MAP: dict[str, PlaybackStrategy] = {
+    "fast": "fast-start",
+    "balanced": "balanced",
+    "spread": "even-spread",
+}
+CLI_ORDER_NAMES: tuple[str, ...] = tuple(CLI_ORDER_MAP)
+CLI_ORDER_LABELS: dict[PlaybackStrategy, str] = {
+    strategy: name for name, strategy in CLI_ORDER_MAP.items()
+}
+DEFAULT_ORDER = "fast"
+DEFAULT_STRATEGY: PlaybackStrategy = CLI_ORDER_MAP[DEFAULT_ORDER]
+
+#: How long a transient live-tweak notice stays visible in the footer.
+NOTICE_DURATION_SECONDS = 2.5
 
 #: QR frame cache size during terminal playback.
 FRAME_CACHE_SIZE = 64
@@ -99,9 +115,10 @@ def build_parser() -> argparse.ArgumentParser:
             "press Ctrl-D (EOF) to finish input."
         ),
         epilog=(
-            "Controls during playback: q quit, space pause/resume, +/- adjust FPS, "
-            "Ctrl-C quit. Use 'raptorqr decode INPUT' to reconstruct a transfer "
-            "from a GIF or a directory of QR images."
+            "Controls during playback: Space pause/resume, +/- FPS, [/] QR version, "
+            "e ECC, o order, r raw/compress, i invert, q/Ctrl-C quit. "
+            "Use 'raptorqr decode INPUT' (requires raptorqr[decode]) to reconstruct "
+            "a transfer from a GIF, image, or directory of QR images."
         ),
     )
     parser.add_argument(
@@ -111,56 +128,82 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help="file to send, or '-'/omitted to read stdin (press Ctrl-D to finish)",
     )
-    parser.add_argument("--fps", type=int, default=DEFAULT_FPS, help="playback frames per second")
     parser.add_argument(
-        "--version",
+        "-f",
+        "--fps",
+        type=int,
+        default=DEFAULT_FPS,
+        metavar="N",
+        help=f"playback speed in frames per second, {MIN_FPS}-{MAX_FPS} (default: {DEFAULT_FPS})",
+    )
+    parser.add_argument(
+        "-q",
+        "--qr-version",
         type=int,
         default=DEFAULT_QR_VERSION,
         metavar="V",
-        help=f"QR version 1-40 (default: {DEFAULT_QR_VERSION})",
+        help=(
+            f"QR density/version {MIN_QR_VERSION}-{MAX_QR_VERSION}; "
+            f"auto-shrinks to fit terminal (default: {DEFAULT_QR_VERSION})"
+        ),
     )
     parser.add_argument(
+        "-e",
         "--ecc",
         type=str.upper,
         choices=list(ECC_LEVELS),
         default=DEFAULT_ECC,
-        help=f"QR error correction level (default: {DEFAULT_ECC})",
+        help=f"QR error correction: L (fastest) to H (most resilient) (default: {DEFAULT_ECC})",
     )
     parser.add_argument(
-        "--strategy",
-        choices=list(PLAYBACK_STRATEGIES),
-        default="balanced",
-        help="packet playback strategy (default: balanced)",
+        "-o",
+        "--order",
+        choices=list(CLI_ORDER_NAMES),
+        default=DEFAULT_ORDER,
+        help=(
+            f"frame order: fast (source-first), balanced, or spread (interleaved) "
+            f"(default: {DEFAULT_ORDER})"
+        ),
     )
     parser.add_argument(
-        "--no-compress",
+        "-r",
+        "--raw",
         action="store_true",
-        help="disable raw-DEFLATE compression",
+        help="send raw bytes without DEFLATE compression",
     )
     parser.add_argument(
+        "-i",
         "--invert",
         action="store_true",
         help="render light-on-dark for light terminal themes",
     )
     parser.add_argument(
-        "--filename",
+        "-n",
+        "--name",
         default=None,
-        help="override the filename carried in the metadata envelope",
+        metavar="NAME",
+        help="override the filename metadata sent in the stream",
     )
     parser.add_argument(
+        "-m",
         "--mime",
         default=None,
-        help="override the MIME type carried in the metadata envelope",
+        metavar="TYPE",
+        help=(
+            "override MIME type (e.g. text/plain, application/json, "
+            "application/pdf, application/octet-stream)"
+        ),
     )
     parser.add_argument(
+        "-g",
         "--gif",
         metavar="PATH",
         default=None,
-        help="write an animated GIF to PATH instead of playing",
+        help="export an animated GIF instead of playing in the terminal",
     )
     parser.add_argument(
         "-V",
-        "--app-version",
+        "--version",
         action="version",
         version=f"%(prog)s {__version__}",
         help="show the raptorqr version and exit",
@@ -267,6 +310,22 @@ def export_gif(
     return 0
 
 
+def _cycle_order(strategy: PlaybackStrategy) -> PlaybackStrategy:
+    current = CLI_ORDER_LABELS.get(strategy, DEFAULT_ORDER)
+    next_name = CLI_ORDER_NAMES[(CLI_ORDER_NAMES.index(current) + 1) % len(CLI_ORDER_NAMES)]
+    return CLI_ORDER_MAP[next_name]
+
+
+def _next_valid_ecc(version: int, ecc: str) -> str | None:
+    upper = ecc.upper()
+    start = ECC_LEVELS.index(upper) if upper in ECC_LEVELS else 0
+    for offset in range(1, len(ECC_LEVELS)):
+        candidate = ECC_LEVELS[(start + offset) % len(ECC_LEVELS)]
+        if transport_mtu(version, candidate) > 4:
+            return candidate
+    return None
+
+
 def play(
     result: PacketizeResult,
     orders: PlaybackOrders,
@@ -276,35 +335,200 @@ def play(
     fps: int,
     invert: bool,
     filename: str,
+    mime_type: str | None = None,
     strategy: PlaybackStrategy,
+    raw_data: bytes | None = None,
+    is_text: bool = False,
+    metadata_filename: str | None = None,
+    compress: bool = True,
 ) -> int:
-    """Run the terminal player."""
-    frame_count, loop_start = _frame_positions(orders)
+    """Run the terminal player with live controls for tweaking playback flags."""
+    active_result = result
+    active_orders = orders
+    active_version = version
+    active_ecc = ecc
+    active_invert = invert
+    active_strategy = strategy
+    active_compress = compress
     cache: dict[int, list[str]] = {}
+    notice_text: str | None = None
+    notice_until = 0.0
+
+    def set_notice(message: str) -> None:
+        nonlocal notice_text, notice_until
+        notice_text = message
+        notice_until = time.monotonic() + NOTICE_DURATION_SECONDS
+
+    def clear_notice() -> None:
+        nonlocal notice_text, notice_until
+        notice_text = None
+        notice_until = 0.0
+
+    def packetize_for(new_version: int, new_ecc: str, new_compress: bool) -> PacketizeResult:
+        if raw_data is None:
+            raise ValueError("raw input data is unavailable for live re-encoding")
+        mtu = transport_mtu(new_version, new_ecc)
+        if mtu <= 4:
+            raise CliError(f"V{new_version}-{new_ecc} is too small (MTU {mtu})")
+        return packetize(
+            raw_data,
+            is_text=is_text,
+            compress=new_compress,
+            filename=metadata_filename,
+            mime_type=mime_type,
+            max_transport_payload_size=mtu,
+            repair_percent=DEFAULT_RAPTORQ_REPAIR_PERCENT,
+        )
 
     def frame_lines(position: int) -> Sequence[str]:
-        packet_index = _packet_index(orders, position)
+        packet_index = _packet_index(active_orders, position)
         cached = cache.get(packet_index)
         if cached is None:
-            matrix = encode_qr_matrix(result.frames[packet_index], version, ecc)
-            cached = render_qr_lines(matrix, invert=invert)
+            matrix = encode_qr_matrix(
+                active_result.frames[packet_index], active_version, active_ecc
+            )
+            cached = render_qr_lines(matrix, invert=active_invert)
             if len(cache) >= FRAME_CACHE_SIZE:
                 cache.pop(next(iter(cache)))
             cache[packet_index] = cached
         return cached
 
-    columns, _ = _terminal_size()
+    columns, lines = _terminal_size()
+    _, qr_rows = required_viewport(active_version, status_bar=False)
+    footer_lines = min(3, max(1, lines - qr_rows))
+
+    def refresh_viewport() -> None:
+        nonlocal columns, lines, footer_lines
+        columns, lines = _terminal_size()
+        _, qr_rows_now = required_viewport(active_version, status_bar=False)
+        footer_lines = min(3, max(1, lines - qr_rows_now))
 
     def status(state: PlayerState) -> str:
-        return format_status(
+        active_notice = notice_text if (notice_text and time.monotonic() < notice_until) else None
+        return format_footer(
             state,
             filename=filename,
-            size=result.data_length,
-            compressed=result.is_compressed,
-            strategy=format_playback_strategy(strategy),
+            size=active_result.data_length,
+            compressed=active_result.is_compressed,
+            strategy=CLI_ORDER_LABELS.get(active_strategy, DEFAULT_ORDER),
+            version=active_version,
+            ecc=active_ecc,
+            mime_type=mime_type,
+            invert=active_invert,
+            notice=active_notice,
             width=columns,
+            max_lines=footer_lines,
         )
 
+    def handle_key(key: str) -> bool:
+        nonlocal active_result, active_orders, active_version, active_ecc
+        nonlocal active_invert, active_strategy, active_compress
+
+        if key in ("i", "I"):
+            active_invert = not active_invert
+            cache.clear()
+            clear_notice()
+            frame_count, loop_start = _frame_positions(active_orders)
+            player.update_stream(frame_count, loop_start=loop_start, reset=False, clear=False)
+            return True
+
+        if key in ("o", "O"):
+            active_strategy = _cycle_order(active_strategy)
+            active_orders = create_playback_orders(
+                active_result.source_packet_indices,
+                active_result.repair_packet_indices,
+                active_strategy,
+            )
+            cache.clear()
+            clear_notice()
+            frame_count, loop_start = _frame_positions(active_orders)
+            player.update_stream(frame_count, loop_start=loop_start, reset=True, clear=False)
+            return True
+
+        if raw_data is None:
+            return False
+
+        if key in ("r", "R"):
+            target_compress = not active_compress
+            try:
+                new_result = packetize_for(active_version, active_ecc, target_compress)
+            except (CliError, FECError, QRError, ValueError) as exc:
+                set_notice(str(exc))
+                return True
+            active_compress = target_compress
+            active_result = new_result
+            active_orders = create_playback_orders(
+                active_result.source_packet_indices,
+                active_result.repair_packet_indices,
+                active_strategy,
+            )
+            cache.clear()
+            clear_notice()
+            frame_count, loop_start = _frame_positions(active_orders)
+            player.update_stream(frame_count, loop_start=loop_start, reset=True, clear=False)
+            return True
+
+        if key in ("e", "E"):
+            target_ecc = _next_valid_ecc(active_version, active_ecc)
+            if target_ecc is None:
+                set_notice(f"no other ECC fits V{active_version}")
+                return True
+            try:
+                new_result = packetize_for(active_version, target_ecc, active_compress)
+            except (CliError, FECError, QRError, ValueError) as exc:
+                set_notice(str(exc))
+                return True
+            active_ecc = target_ecc
+            active_result = new_result
+            active_orders = create_playback_orders(
+                active_result.source_packet_indices,
+                active_result.repair_packet_indices,
+                active_strategy,
+            )
+            cache.clear()
+            clear_notice()
+            frame_count, loop_start = _frame_positions(active_orders)
+            player.update_stream(frame_count, loop_start=loop_start, reset=True, clear=False)
+            return True
+
+        if key in ("[", "]"):
+            delta = -1 if key == "[" else 1
+            target_version = active_version + delta
+            if target_version < MIN_QR_VERSION:
+                set_notice(f"already at min V{MIN_QR_VERSION}")
+                return True
+            if target_version > MAX_QR_VERSION:
+                set_notice(f"already at max V{MAX_QR_VERSION}")
+                return True
+            cols, rows = _terminal_size()
+            if delta > 0 and not fits_viewport(target_version, cols, rows):
+                need_cols, need_rows = required_viewport(target_version)
+                set_notice(
+                    f"V{target_version} needs {need_cols}x{need_rows} (have {cols}x{rows})"
+                )
+                return True
+            try:
+                new_result = packetize_for(target_version, active_ecc, active_compress)
+            except (CliError, FECError, QRError, ValueError) as exc:
+                set_notice(str(exc))
+                return True
+            active_version = target_version
+            active_result = new_result
+            active_orders = create_playback_orders(
+                active_result.source_packet_indices,
+                active_result.repair_packet_indices,
+                active_strategy,
+            )
+            cache.clear()
+            clear_notice()
+            refresh_viewport()
+            frame_count, loop_start = _frame_positions(active_orders)
+            player.update_stream(frame_count, loop_start=loop_start, reset=True, clear=True)
+            return True
+
+        return False
+
+    frame_count, loop_start = _frame_positions(active_orders)
     player = TerminalPlayer(
         frame_lines,
         frame_count,
@@ -312,6 +536,7 @@ def play(
         fps=fps,
         keys=TtyKeySource(),
         loop_start=loop_start,
+        on_key=handle_key,
     )
     player.run()
     return 0
@@ -322,11 +547,11 @@ def _run(args: argparse.Namespace) -> int:
         raise CliError(f"--fps must be between {MIN_FPS} and {MAX_FPS}, got {args.fps}")
 
     try:
-        requested_version = normalize_version(args.version)
+        requested_version = normalize_version(args.qr_version)
     except QRError as exc:
         raise CliError(str(exc)) from exc
     version = _resolve_version(requested_version, args.gif)
-    data, is_text, filename, mime = read_input(args.input, args.filename, args.mime)
+    data, is_text, filename, mime = read_input(args.input, args.name, args.mime)
     if not data:
         raise CliError("no input data. Provide a file path or pipe data to stdin.")
 
@@ -338,10 +563,11 @@ def _run(args: argparse.Namespace) -> int:
                 f"(MTU {mtu}); choose a larger version or lower ECC"
             )
 
+        strategy = normalize_playback_strategy(CLI_ORDER_MAP[args.order])
         result = packetize(
             data,
             is_text=is_text,
-            compress=not args.no_compress,
+            compress=not args.raw,
             filename=filename,
             mime_type=mime,
             max_transport_payload_size=mtu,
@@ -350,7 +576,7 @@ def _run(args: argparse.Namespace) -> int:
         orders = create_playback_orders(
             result.source_packet_indices,
             result.repair_packet_indices,
-            normalize_playback_strategy(args.strategy),
+            strategy,
         )
         if args.gif is not None:
             return export_gif(
@@ -369,7 +595,12 @@ def _run(args: argparse.Namespace) -> int:
             fps=args.fps,
             invert=args.invert,
             filename=filename or "stdin",
-            strategy=normalize_playback_strategy(args.strategy),
+            mime_type=mime,
+            strategy=strategy,
+            raw_data=data,
+            is_text=is_text,
+            metadata_filename=filename,
+            compress=not args.raw,
         )
     except (FECError, QRError, ValueError) as exc:
         raise CliError(str(exc)) from exc
@@ -392,6 +623,7 @@ def build_decode_parser() -> argparse.ArgumentParser:
         help="write the decoded file here (default: transmitted filename or recovered.bin)",
     )
     parser.add_argument(
+        "-s",
         "--stdout",
         action="store_true",
         help="write the decoded bytes to stdout instead of a file",
