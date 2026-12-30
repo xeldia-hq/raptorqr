@@ -115,12 +115,23 @@ The player uses the alternate screen buffer and always restores the terminal.
 
 ### Flags
 
+When `-f`, `-q`, or `-o` are omitted, `raptorqr` auto-tunes them based on the
+preprocessed payload size, source frame count, and terminal viewport:
+
+- **QR version (`-q`)**: smallest version that fits a single frame for tiny
+  payloads; otherwise the largest version that fits the terminal (capped at
+  `V30`). Explicit `-q` values silently shrink to fit the terminal.
+- **FPS (`-f`)**: `1` frame → `2`, `2–5` → `8`, `6–20` → `12`, `21–60` → `15`,
+  `>60` → `20`.
+- **Order (`-o`)**: `≤10` source frames → `fast`, `11–50` → `balanced`,
+  `>50` → `spread`.
+
 | Flag | Default | Options / Notes |
 | --- | --- | --- |
-| `-f`, `--fps N` | `15` | Playback speed in frames per second (`1`–`60`) |
-| `-q`, `--qr-version V` | `20` | QR density/version (`1`–`40`); auto-shrinks to fit terminal |
+| `-f`, `--fps N` | `auto` | Playback speed in frames per second (`1`–`60`) |
+| `-q`, `--qr-version V` | `auto` | QR density/version (`1`–`40`); silently shrinks to fit terminal |
 | `-e`, `--ecc LEVEL` | `L` | QR error correction: `L` (fastest), `M`, `Q`, `H` (most resilient) |
-| `-o`, `--order MODE` | `fast` | Frame order: `fast` (source-first), `balanced`, `spread` (interleaved) |
+| `-o`, `--order MODE` | `auto` | Frame order: `fast` (source-first), `balanced`, `spread` (interleaved) |
 | `-r`, `--raw` | off | Send raw bytes without DEFLATE compression |
 | `-i`, `--invert` | off | Render light-on-dark for light terminal themes |
 | `-n`, `--name NAME` | input name | Override the filename metadata sent in the stream |

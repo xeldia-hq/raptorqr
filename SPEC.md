@@ -369,9 +369,13 @@ Python CLI extensions (design, not upstream):
 `-m`/`--mime`, `-g`/`--gif <out.gif>`, `-V`/`--version`, plus
 `decode <input>` (`-o`/`--output`, `-s`/`--stdout`; optional `raptorqr[decode]`
 extra).
-Defaults are tuned for larger screens and higher throughput: V20, ECC L,
-15 FPS, `fast` (`fast-start`), compression on, repair 10 %. (Upstream CLI uses
-V10, ECC M, 10 FPS, `balanced`.)
+Defaults auto-tune when `-q`/`-f`/`-o` are omitted: smallest fitting version
+for single-frame payloads, otherwise largest terminal-fitting version up to
+V30 (explicit `-q` silently clamps to terminal size); FPS scales by source
+frame count (`1→2`, `2–5→8`, `6–20→12`, `21–60→15`, `>60→20`); order scales by
+source frame count (`≤10→fast`, `11–50→balanced`, `>50→spread`). ECC defaults
+to `L`, compression on, repair 10 %. (Upstream CLI uses V10, ECC M, 10 FPS,
+`balanced`.)
 Module invocation: the Python CLI can also be run as `python -m raptorqr`
 with the same arguments as the `raptorqr` console script.
 
