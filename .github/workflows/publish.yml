@@ -36,6 +36,8 @@ jobs:
         with:
           name: dist
           path: dist/
+      - name: Exclude checksums file from PyPI upload
+        run: rm -f dist/SHA256SUMS
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   release:
